@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tme_orders_sdk.client import TmeClient
-from tme_orders_sdk.config import ClientConfig, SDK_VERSION
+from tme_orders_sdk.config import ClientConfig, DEFAULT_BASE_URL, SDK_VERSION
 from tme_orders_sdk.exceptions import (
     ApiError,
     AuthenticationError,
@@ -20,7 +20,6 @@ from tme_orders_sdk.exceptions import (
 from tme_orders_sdk.models import (
     ApiMeta,
     ApiResponse,
-    AuthTokenPayload,
     CreateApiKeyResult,
     HotSyncRow,
     MediaUploadResult,
@@ -35,11 +34,11 @@ __all__ = [
     "ApiError",
     "ApiMeta",
     "ApiResponse",
-    "AuthTokenPayload",
     "AuthenticationError",
     "ClientConfig",
     "ConflictError",
     "CreateApiKeyResult",
+    "DEFAULT_BASE_URL",
     "DomainRuleError",
     "HotSyncRow",
     "HttpResponse",

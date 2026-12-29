@@ -4,8 +4,9 @@ Official, zero-dependency Python SDK for the Tools de México (`tme-orders-larav
 
 ## Features
 
-- Full coverage of `/api/v1`: `auth`, `catalog` (all 16 catalog & ERP resources), `orders` & `order-items`, `sync` (templates, file imports, hot sync, runs, queues), and `api_keys`.
-- Supports Sanctum Bearer tokens, scoped `tme_` API keys (`X-API-Key` or `Bearer`), and unauthenticated public catalog reads.
+- Full coverage of system-to-system `/api/v1` endpoints: `catalog` (all 16 catalog & ERP resources), `orders` & `order-items`, `sync` (templates, file imports, hot sync, runs, queues), and `api_keys`.
+- Configurable server `base_url` (defaults to `http://toolsdemexico.net/catalog`, resolving to `http://toolsdemexico.net/catalog/api/v1`).
+- Scoped `tme_` API key authentication via `X-API-Key` and unauthenticated public catalog reads (Bearer tokens and user `/auth/*` login routes are intentionally disallowed).
 - Automatic `{ data, meta }` envelope unwrapping, `request_id` correlation, and lazy pagination iterators (`iterate()`).
 - Strongly typed exception hierarchy (`TmeSdkError` -> `TransportError` / `ApiError` subclasses).
 - Safe retry logic with `Retry-After` support and exponential backoff with jitter.
@@ -21,15 +22,17 @@ pip install -e .
 
 ## Quickstart
 
-### Public or API Key Catalog Access
+### Configuration & Catalog Access
 
 ```python
-from tme_orders_sdk import TmeClient
+from tme_orders_sdk import ClientConfig, TmeClient
 
-client = TmeClient(
-    base_url="https://orders.toolsdemexico.com",
+# Pass base_url explicitly in ClientConfig (defaults to http://toolsdemexico.net/catalog)
+config = ClientConfig(
+    base_url="http://toolsdemexico.net/catalog",
     api_key="tme_your_api_key_here",
 )
+client = TmeClient(config=config)
 
 # Fetch a single page
 page = client.catalog.products.list(
@@ -45,22 +48,6 @@ for product in page.items:
 # Or iterate lazily across all pages
 for variant in client.catalog.product_variants.iterate(per_page=50):
     print(variant["sku"], variant.get("unit_price"))
-```
-
-### User Authentication (Sanctum Token)
-
-```python
-from tme_orders_sdk import TmeClient
-
-anon_client = TmeClient(base_url="https://orders.toolsdemexico.com")
-login_result = anon_client.auth.login(
-    email="buyer@example.com",
-    password="secret-password",
-    device_name="erp-connector",
-)
-
-authed = anon_client.with_token(login_result["token"])
-profile = authed.auth.me()
 ```
 
 ### Orders & Line Items

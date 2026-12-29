@@ -5,7 +5,11 @@ import random
 import time
 from typing import Any, Callable, Mapping, Sequence
 
-from tme_orders_sdk.config import ClientConfig
+from tme_orders_sdk.config import (
+    DEFAULT_BASE_URL,
+    ClientConfig,
+    validate_no_bearer_authorization,
+)
 from tme_orders_sdk.exceptions import (
     ApiError,
     RateLimitError,
@@ -15,7 +19,6 @@ from tme_orders_sdk.exceptions import (
 )
 from tme_orders_sdk.models import ApiMeta, ApiResponse
 from tme_orders_sdk.resources.api_keys import ApiKeysResource
-from tme_orders_sdk.resources.auth import AuthResource
 from tme_orders_sdk.resources.catalog import CatalogResource
 from tme_orders_sdk.resources.orders import OrdersResource
 from tme_orders_sdk.resources.sync import SyncResource
@@ -36,7 +39,6 @@ class TmeClient:
     """High-level synchronous client for the TME Orders ``/api/v1`` REST API.
 
     Resource groups:
-        - ``client.auth``: Sanctum authentication, profile, password, and email verification.
         - ``client.catalog``: Catalog, ERP master data, inventory, and activity logs.
         - ``client.orders``: Orders, hierarchy/workflow actions, and order line items.
         - ``client.sync``: Templates, file/hot imports, sync runs, and queue controls.
@@ -44,9 +46,13 @@ class TmeClient:
 
     Example::
 
-        from tme_orders_sdk import TmeClient
+        from tme_orders_sdk import ClientConfig, TmeClient
 
-        with TmeClient(base_url="https://orders.toolsdemexico.com", api_key="tme_...") as client:
+        config = ClientConfig(
+            base_url="http://toolsdemexico.net/catalog",
+            api_key="tme_...",
+        )
+        with TmeClient(config=config) as client:
             page = client.catalog.products.list(per_page=25)
             for product in page:
                 print(product["name"])
@@ -56,10 +62,8 @@ class TmeClient:
         self,
         config: ClientConfig | None = None,
         *,
-        base_url: str | None = None,
-        token: str | None = None,
+        base_url: str = DEFAULT_BASE_URL,
         api_key: str | None = None,
-        api_key_header: str = "X-API-Key",
         timeout_seconds: float = 30.0,
         max_retries: int = 2,
         transport: Transport | None = None,
@@ -69,13 +73,9 @@ class TmeClient:
         if config is not None:
             self.config = config
         else:
-            if base_url is None:
-                raise ValueError("Either 'config' or 'base_url' must be provided.")
             self.config = ClientConfig(
                 base_url=base_url,
-                token=token,
                 api_key=api_key,
-                api_key_header=api_key_header,  # type: ignore[arg-type]
                 timeout_seconds=timeout_seconds,
                 max_retries=max_retries,
             )
@@ -84,33 +84,14 @@ class TmeClient:
         self._sleep = sleep_fn if sleep_fn is not None else time.sleep
         self._rng = rng if rng is not None else random.Random()
 
-        self.auth = AuthResource(self)
         self.catalog = CatalogResource(self)
         self.orders = OrdersResource(self)
         self.sync = SyncResource(self)
         self.api_keys = ApiKeysResource(self)
 
-    def with_token(self, token: str | None) -> TmeClient:
-        """Return a new :class:`TmeClient` configured with a Sanctum Bearer ``token``."""
-        new_cfg = self.config.clone_with(token=token, api_key=None)
-        return TmeClient(
-            new_cfg,
-            transport=self._transport,
-            sleep_fn=self._sleep,
-            rng=self._rng,
-        )
-
-    def with_api_key(
-        self,
-        api_key: str | None,
-        *,
-        api_key_header: str | None = None,
-    ) -> TmeClient:
+    def with_api_key(self, api_key: str | None) -> TmeClient:
         """Return a new :class:`TmeClient` configured with a scoped ``tme_`` API key."""
-        changes: dict[str, Any] = {"api_key": api_key, "token": None}
-        if api_key_header is not None:
-            changes["api_key_header"] = api_key_header
-        new_cfg = self.config.clone_with(**changes)
+        new_cfg = self.config.clone_with(api_key=api_key)
         return TmeClient(
             new_cfg,
             transport=self._transport,
@@ -237,18 +218,14 @@ class TmeClient:
         return url
 
     def _build_headers(self, extra_headers: Mapping[str, str]) -> dict[str, str]:
+        validate_no_bearer_authorization(extra_headers)
         headers: dict[str, str] = {
             "User-Agent": self.config.user_agent,
             **self.config.default_headers,
         }
 
         if self.config.api_key:
-            if self.config.api_key_header == "bearer":
-                headers["Authorization"] = f"Bearer {self.config.api_key}"
-            else:
-                headers["X-API-Key"] = self.config.api_key
-        elif self.config.token:
-            headers["Authorization"] = f"Bearer {self.config.token}"
+            headers["X-API-Key"] = self.config.api_key
 
         headers.update(extra_headers)
         return headers

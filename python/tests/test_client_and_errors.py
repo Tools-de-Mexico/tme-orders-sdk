@@ -12,6 +12,7 @@ from tme_orders_sdk import (
     AuthenticationError,
     ClientConfig,
     ConflictError,
+    DEFAULT_BASE_URL,
     DomainRuleError,
     HttpResponse,
     NetworkError,
@@ -28,39 +29,48 @@ from tme_orders_sdk.transport import MultipartFile, UrllibTransport, encode_mult
 
 class ClientAndErrorTests(unittest.TestCase):
     def test_config_normalizes_base_url_and_validates(self) -> None:
-        cfg1 = ClientConfig(base_url="https://orders.toolsdemexico.com/")
-        cfg2 = ClientConfig(base_url="https://orders.toolsdemexico.com/api/v1/")
-        self.assertEqual(cfg1.normalized_api_base_url(), "https://orders.toolsdemexico.com/api/v1")
-        self.assertEqual(cfg2.normalized_api_base_url(), "https://orders.toolsdemexico.com/api/v1")
+        default_cfg = ClientConfig()
+        self.assertEqual(default_cfg.base_url, DEFAULT_BASE_URL)
+        self.assertEqual(default_cfg.base_url, "http://toolsdemexico.net/catalog")
+        self.assertEqual(default_cfg.normalized_api_base_url(), "http://toolsdemexico.net/catalog/api/v1")
+
+        cfg1 = ClientConfig(base_url="http://toolsdemexico.net/catalog/")
+        cfg2 = ClientConfig(base_url="http://toolsdemexico.net/catalog/api/v1/")
+        cfg3 = ClientConfig(base_url="http://erp.internal:8080/custom/")
+        self.assertEqual(cfg1.normalized_api_base_url(), "http://toolsdemexico.net/catalog/api/v1")
+        self.assertEqual(cfg2.normalized_api_base_url(), "http://toolsdemexico.net/catalog/api/v1")
+        self.assertEqual(cfg3.normalized_api_base_url(), "http://erp.internal:8080/custom/api/v1")
 
         with self.assertRaises(ValueError):
             ClientConfig(base_url="   ")
         with self.assertRaises(ValueError):
-            ClientConfig(base_url="https://example.com", timeout_seconds=0)
+            ClientConfig(base_url="http://example.com", timeout_seconds=0)
         with self.assertRaises(ValueError):
-            ClientConfig(base_url="https://example.com", max_retries=-1)
+            ClientConfig(base_url="http://example.com", max_retries=-1)
+        with self.assertRaises(ValueError):
+            ClientConfig(default_headers={"Authorization": "Bearer forbidden-token"})
 
     def test_auth_headers_and_scoped_client_clones(self) -> None:
         transport = RecordingTransport(
             [
                 envelope({"ok": 1}),
                 envelope({"ok": 2}),
-                envelope({"ok": 3}),
             ]
         )
-        base = TmeClient(base_url="https://api.example.test", transport=transport)
+        base = TmeClient(transport=transport)
         base.request_json("GET", "/settings")
+        self.assertEqual(transport.requests[0].url, "http://toolsdemexico.net/catalog/api/v1/settings")
         self.assertNotIn("Authorization", transport.requests[0].headers)
         self.assertNotIn("X-API-Key", transport.requests[0].headers)
 
-        token_client = base.with_token("sanctum-abc")
-        token_client.request_json("GET", "/auth/me")
-        self.assertEqual(transport.requests[1].headers["Authorization"], "Bearer sanctum-abc")
-        self.assertNotIn("X-API-Key", transport.requests[1].headers)
-
-        key_client = token_client.with_api_key("tme_secret123", api_key_header="bearer")
+        key_client = base.with_api_key("tme_secret123")
         key_client.request_json("GET", "/products")
-        self.assertEqual(transport.requests[2].headers["Authorization"], "Bearer tme_secret123")
+        self.assertEqual(transport.requests[1].headers["X-API-Key"], "tme_secret123")
+        self.assertNotIn("Authorization", transport.requests[1].headers)
+
+        # Bearer headers are explicitly rejected per request
+        with self.assertRaises(ValueError):
+            key_client.request_json("GET", "/products", headers={"authorization": "Bearer nope"})
 
         # Context manager closes transport
         with key_client:

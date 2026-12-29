@@ -109,14 +109,6 @@ class ApiResponse(Generic[T]):
     headers: Mapping[str, str] = field(default_factory=dict)
 
 
-class AuthTokenPayload(TypedDict, total=False):
-    """Payload returned by ``POST /api/v1/auth/login`` and ``/auth/register``."""
-
-    token_type: str
-    token: str
-    user: dict[str, Any]
-
-
 class MediaUploadResult(TypedDict, total=False):
     """Payload returned by ``POST /api/v1/{resource}/{id}/image``."""
 

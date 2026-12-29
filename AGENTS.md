@@ -23,35 +23,19 @@ Every language SDK MUST:
 Every language SDK MUST expose a top-level client (`TmeClient` or idiomatic equivalent such as `Client` in Go) initialized with an explicit configuration object (`ClientConfig`) and optional custom transport.
 
 ### 2.1 Configuration (`ClientConfig`)
-- `base_url` (string, required): Base origin URL (e.g. `https://orders.toolsdemexico.com` or `https://orders.toolsdemexico.com/api/v1`; the client MUST normalize trailing slashes and ensure `/api/v1` is not duplicated).
-- `token` (optional string): Sanctum personal access token (`Authorization: Bearer <token>`).
-- `api_key` (optional string): TME API key (`tme_...`).
-- `api_key_header` (enum/string, default `X-API-Key`): Send API keys via `X-API-Key: <key>` (or `Authorization: Bearer <key>` when configured as `bearer`).
+- `base_url` (string, first config field, default `http://toolsdemexico.net/catalog`): Base origin/path URL of the target server (defaulting to HTTP `http://toolsdemexico.net/catalog`, which normalizes to `http://toolsdemexico.net/catalog/api/v1`; the client MUST allow callers to override it in `ClientConfig`, normalize trailing slashes, and ensure `/api/v1` is not duplicated).
+- `api_key` (optional string): Scoped TME API key (`tme_...`) sent exclusively via `X-API-Key: <key>`.
 - `timeout_seconds` / `timeout` (float/duration, default `30.0` seconds).
 - `max_retries` (int, default `2`): Number of retry attempts after the initial request fails with a retryable status or transient transport error.
 - `retry_backoff_base_seconds` (float, default `0.5`): Base delay for exponential backoff with jitter.
 - `retry_max_delay_seconds` (float, default `30.0`): Upper cap for backoff and `Retry-After` waits.
 - `user_agent` (string, default `tme-orders-sdk-{lang}/{version}`).
-- `default_headers` (map/dict of extra headers).
+- `default_headers` (map/dict of extra headers; MUST NOT allow `Authorization: Bearer ...`).
 
 ### 2.2 Resource Modules
-Every client MUST organize endpoints into five cohesive resource modules:
+Every client MUST organize endpoints into four cohesive resource modules for system-to-system integrations. User/customer session routes under `/api/v1/auth/*` (login, register, profile, password, email verification) are exclusively for end-user clients and MUST NOT be exposed by this SDK:
 
-1. **`auth`**:
-   - `login(email, password, device_name=None)` -> `POST /api/v1/auth/login`
-   - `register(...)` -> `POST /api/v1/auth/register`
-   - `me()` -> `GET /api/v1/auth/me`
-   - `logout()` -> `POST /api/v1/auth/logout`
-   - `logout_all()` -> `POST /api/v1/auth/logout-all`
-   - `update_profile(...)` -> `PUT /api/v1/auth/profile`
-   - `update_password(...)` -> `PUT /api/v1/auth/password`
-   - `confirm_password(password)` -> `POST /api/v1/auth/confirm-password`
-   - `forgot_password(email)` -> `POST /api/v1/auth/forgot-password`
-   - `reset_password(token, email, password, password_confirmation)` -> `POST /api/v1/auth/reset-password`
-   - `send_verification_notification()` -> `POST /api/v1/auth/email/verification-notification`
-   - `verify_email(user_id, hash_value, expires, signature)` -> `GET /api/v1/auth/email/verify/{id}/{hash}?expires=...&signature=...` (MUST preserve signed query parameters `expires` and `signature` verbatim for Laravel's `signed` middleware).
-
-2. **`catalog`** (Catalog, Master Data, Inventory & Logs):
+1. **`catalog`** (Catalog, Master Data, Inventory & Logs):
    - Covers REST resources:
      - Public-read + authenticated-write catalog: `brands`, `product-lines`, `categories`, `products`, `product-variants`, `variant-packagings`, `warehouses`, `settings`
      - Authenticated ERP / Master data: `organizations`, `persons`, `users`, `addresses`, `price-lists`, `inventory-stocks`
@@ -59,7 +43,7 @@ Every client MUST organize endpoints into five cohesive resource modules:
    - Operations: `list`, `iterate` (lazy auto-paginator), `get`, `create`, `update`, `delete`, and `upload_image` (`POST /api/v1/{resource}/{id}/image` multipart/form-data for `brands`, `products`, `product-variants`).
    - Ergonomic entity accessors (e.g. `client.catalog.products.list(...)`, `client.catalog.list("products", ...)`).
 
-3. **`orders`**:
+2. **`orders`**:
    - Order CRUD: `list`, `iterate`, `get`, `create`, `update`, `delete` (`/api/v1/orders`).
    - Domain actions:
      - `duplicate(order_id, order_type=None)` -> `POST /api/v1/orders/{order}/duplicate`
@@ -69,7 +53,7 @@ Every client MUST organize endpoints into five cohesive resource modules:
    - Line items (`/api/v1/order-items`):
      - `list_items`, `iterate_items`, `get_item`, `create_item`, `update_item`, `delete_item`.
 
-4. **`sync`**:
+3. **`sync`**:
    - `download_template(resource, format)` -> `GET /api/v1/sync/templates/{resource}/{format}` (`ndjson`, `csv`, `xlsx`). MUST return raw binary bytes (`bytes` / `Uint8Array` / `[]byte`), NEVER attempting JSON envelope parsing.
    - `import_file(file, source, format=None, entity=None, mode=None)` -> `POST /api/v1/sync/import` (`multipart/form-data`).
    - `hot_sync(source, rows, mode=None)` -> `POST /api/v1/sync/hot`.
@@ -80,7 +64,7 @@ Every client MUST organize endpoints into five cohesive resource modules:
    - `get_queues()` -> `GET /api/v1/sync/queues`.
    - `queue_action(action, queue=None)` -> `POST /api/v1/sync/queues/action`.
 
-5. **`api_keys`**:
+4. **`api_keys`**:
    - `list`, `iterate`, `get`, `create`, `update`, `revoke` (`POST /api/v1/api-keys/{id}/revoke`), `delete` (`/api/v1/api-keys`).
    - Note: `create` returns `plain_text_key` once alongside the created key record; SDKs must preserve `plain_text_key` without caching or logging it.
 
@@ -88,20 +72,19 @@ Every client MUST organize endpoints into five cohesive resource modules:
 
 ## 3. Authentication Semantics
 
-The backend supports two authentication mechanisms:
+This SDK is designed exclusively for external system-to-system integrations and MUST use scoped API keys only:
 
-1. **Sanctum Personal Access Token (`User`)**:
-   - Sent as `Authorization: Bearer <sanctum_token>`.
-   - Required for `/api/v1/auth/*` authenticated routes (`/auth/me`, `/auth/logout`, etc.).
-2. **Scoped API Key (`ApiKey`, prefixed `tme_`)**:
-   - Sent either as `X-API-Key: tme_...` (recommended default) or `Authorization: Bearer tme_...`.
+1. **Scoped API Key (`ApiKey`, prefixed `tme_`)**:
+   - Sent exclusively as `X-API-Key: tme_...`.
    - Supported on all protected `/api/v1` resource, order, sync, and API-key endpoints, as well as optional-auth public catalog reads (where presenting a key reveals authenticated fields such as pricing and enforces key scopes/rate limits).
-   - NEVER use an API key on `/api/v1/auth/me` or user session endpoints (the server rejects API keys there with `401`).
+2. **Bearer Tokens Disallowed**:
+   - Sanctum personal access tokens and any `Authorization: Bearer ...` authentication are strictly reserved for end-user / customer sessions and MUST NOT be permitted by the SDK.
+   - Attempting to pass an `Authorization: Bearer ...` header in `default_headers` or per-request headers MUST raise a validation/value error.
 
 SDKs MUST:
-- Allow configuring `token`, `api_key`, or unauthenticated (public catalog) usage.
-- Provide immutable/scoped helper constructors (e.g., `client.with_token(...)`, `client.with_api_key(...)`) or clean client instantiation without mutating sibling clients.
-- Never log `Authorization`, `X-API-Key`, passwords, or `plain_text_key` values.
+- Allow configuring `api_key` or unauthenticated (public catalog) usage.
+- Provide immutable/scoped helper constructors (e.g., `client.with_api_key(...)`) or clean client instantiation without mutating sibling clients.
+- Never log `X-API-Key` or `plain_text_key` values.
 
 ---
 
@@ -209,7 +192,7 @@ To remain safe under concurrent load and strict per-key rate limits without dupl
 
 - **Naming**: Follow each language's official style guide (`snake_case` in Python/Rust/Ruby, `camelCase` in TypeScript/Swift/Java, `PascalCase` exported symbols in Go/C#). Keep API field names and `ResourceKey` wire values (`"product-variants"`, `"order-items"`, etc.) exact.
 - **Typing**: Use full static type annotations (`from __future__ import annotations`, dataclasses/`TypedDict` in Python, strict TS types, Go structs, etc.) so IDE autocomplete and static analyzers (`mypy`/`pyright`, `tsc`, `go vet`) succeed cleanly.
-- **Docstrings**: Document every public class, method, parameter, return type, and raised error class in English, including short usage notes for non-obvious parameters (`verify_email` signed params, `download_template` raw bytes, `hot_sync` row envelope format).
+- **Docstrings**: Document every public class, method, parameter, return type, and raised error class in English, including short usage notes for non-obvious parameters (`download_template` raw bytes, `hot_sync` row envelope format).
 - **No Unbounded State**: Do not retain unbounded caches of requests, responses, or tokens in client instances.
 
 ---
@@ -219,7 +202,9 @@ To remain safe under concurrent load and strict per-key rate limits without dupl
 Before any language SDK is considered complete:
 1. **Isolated environment**: Use a language-local isolated environment (e.g. Python `.venv`, Node local `node_modules`, Go module cache).
 2. **Comprehensive unit & mock-transport tests**:
-   - Every endpoint across `auth`, `catalog`, `orders`, `sync`, and `api_keys`.
+   - Every endpoint across `catalog`, `orders`, `sync`, and `api_keys`.
+   - Default `base_url` (`http://toolsdemexico.net/catalog`) and explicit custom `base_url` normalization.
+   - Rejection of `Authorization: Bearer ...` headers.
    - Envelope unwrapping (`{ data, meta }`), `request_id` propagation, and 204 empty responses.
    - Query string encoding (`filter`, `sort`, `include`, `fields`, `search`, `page`, `per_page`).
    - Lazy pagination across multiple pages and edge cases (`total == 0`, single page).
@@ -227,5 +212,4 @@ Before any language SDK is considered complete:
    - Retry behavior: `429` honoring `Retry-After`, `503` exponential backoff, `POST` NOT retried without `Idempotency-Key`, `POST` retried WITH `Idempotency-Key`.
    - Multipart file upload formatting (`upload_image`, `import_file`).
    - Binary download (`sync.download_template`) returning raw `bytes`.
-   - `auth.verify_email` preserving `expires` and `signature` query parameters.
 3. **Zero failures**: All tests and packaging/editable-install checks MUST pass cleanly inside the isolated environment.

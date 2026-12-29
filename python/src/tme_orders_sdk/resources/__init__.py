@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from tme_orders_sdk.resources.api_keys import ApiKeysResource
-from tme_orders_sdk.resources.auth import AuthResource
 from tme_orders_sdk.resources.catalog import (
     ALL_CATALOG_RESOURCES,
     ERP_RESOURCES,
@@ -16,7 +15,6 @@ from tme_orders_sdk.resources.sync import SyncResource
 __all__ = [
     "ALL_CATALOG_RESOURCES",
     "ApiKeysResource",
-    "AuthResource",
     "CatalogEntityClient",
     "CatalogResource",
     "ERP_RESOURCES",

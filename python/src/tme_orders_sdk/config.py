@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Literal, Mapping
+from typing import Mapping
 
-ApiKeyHeaderMode = Literal["X-API-Key", "bearer"]
-
+DEFAULT_BASE_URL = "http://toolsdemexico.net/catalog"
 SDK_VERSION = "0.1.0"
 DEFAULT_USER_AGENT = f"tme-orders-sdk-python/{SDK_VERSION}"
+
+
+def validate_no_bearer_authorization(headers: Mapping[str, str]) -> None:
+    """Reject ``Authorization: Bearer ...`` headers (reserved exclusively for user sessions)."""
+    for key, value in headers.items():
+        if key.lower() == "authorization" and value.strip().lower().startswith("bearer"):
+            raise ValueError(
+                "Bearer token authentication is not permitted in this SDK; use api_key (X-API-Key) instead."
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,16 +22,11 @@ class ClientConfig:
     """Immutable configuration for :class:`tme_orders_sdk.TmeClient`.
 
     Attributes:
-        base_url: Base origin URL of the TME Orders API (for example,
-            ``"https://orders.toolsdemexico.com"``). Any trailing ``/api/v1``
+        base_url: Base origin/path URL of the TME Orders server. Defaults to
+            ``"http://toolsdemexico.net/catalog"``. Any trailing ``/api/v1``
             suffix or trailing slash is normalized automatically.
-        token: Optional Sanctum personal access token sent as
-            ``Authorization: Bearer <token>``.
-        api_key: Optional scoped API key (``tme_...``) sent via
-            ``api_key_header``.
-        api_key_header: Header transport mode for ``api_key``. Defaults to
-            ``"X-API-Key"``; set to ``"bearer"`` to send
-            ``Authorization: Bearer tme_...``.
+        api_key: Optional scoped API key (``tme_...``) sent exclusively via
+            the ``X-API-Key`` header.
         timeout_seconds: Socket/HTTP request timeout in seconds.
         max_retries: Maximum number of retry attempts after an initial
             retryable failure (``429``, ``502``/``503``/``504``, or transient
@@ -34,12 +37,11 @@ class ClientConfig:
             ``Retry-After`` waits.
         user_agent: User-Agent header sent with every request.
         default_headers: Additional static headers included on every request.
+            ``Authorization: Bearer ...`` headers are not permitted.
     """
 
-    base_url: str
-    token: str | None = None
+    base_url: str = DEFAULT_BASE_URL
     api_key: str | None = None
-    api_key_header: ApiKeyHeaderMode = "X-API-Key"
     timeout_seconds: float = 30.0
     max_retries: int = 2
     retry_backoff_base_seconds: float = 0.5
@@ -59,11 +61,12 @@ class ClientConfig:
             raise ValueError("ClientConfig.retry_backoff_base_seconds must be >= 0.")
         if self.retry_max_delay_seconds < 0:
             raise ValueError("ClientConfig.retry_max_delay_seconds must be >= 0.")
-        if self.api_key_header not in ("X-API-Key", "bearer"):
-            raise ValueError("ClientConfig.api_key_header must be 'X-API-Key' or 'bearer'.")
+
+        headers_copy = dict(self.default_headers)
+        validate_no_bearer_authorization(headers_copy)
 
         object.__setattr__(self, "base_url", cleaned_base)
-        object.__setattr__(self, "default_headers", dict(self.default_headers))
+        object.__setattr__(self, "default_headers", headers_copy)
 
     def normalized_api_base_url(self) -> str:
         """Return the normalized ``/api/v1`` base URL without a trailing slash."""

@@ -139,6 +139,9 @@ class CatalogEntityClient:
         record_id: int | str,
         file: str | os.PathLike[str] | bytes | BinaryIO,
         *,
+        directory: str | None = None,
+        naming_mode: str | None = None,
+        overwrite: bool | None = None,
         filename: str | None = None,
         content_type: str | None = None,
         idempotency_key: str | None = None,
@@ -148,6 +151,9 @@ class CatalogEntityClient:
             self.resource,
             record_id,
             file,
+            directory=directory,
+            naming_mode=naming_mode,
+            overwrite=overwrite,
             filename=filename,
             content_type=content_type,
             idempotency_key=idempotency_key,
@@ -293,6 +299,9 @@ class CatalogResource(BaseResource):
         record_id: int | str,
         file: str | os.PathLike[str] | bytes | BinaryIO,
         *,
+        directory: str | None = None,
+        naming_mode: str | None = None,
+        overwrite: bool | None = None,
         filename: str | None = None,
         content_type: str | None = None,
         idempotency_key: str | None = None,
@@ -300,6 +309,7 @@ class CatalogResource(BaseResource):
         """Upload an image file via ``POST /api/v1/{resource}/{id}/image``.
 
         Supported resources: ``brands``, ``products``, ``product-variants``.
+        Supported ``naming_mode`` values: ``"keep"``, ``"uuid"``, ``"slug"``.
         """
         res = self._validate_resource(resource)
         if res not in MEDIA_ENABLED_RESOURCES:
@@ -308,6 +318,9 @@ class CatalogResource(BaseResource):
                 f"Allowed: {', '.join(sorted(MEDIA_ENABLED_RESOURCES))}."
             )
 
+        if naming_mode is not None and naming_mode not in {"keep", "uuid", "slug"}:
+            raise ValueError("naming_mode must be one of: 'keep', 'uuid', 'slug'.")
+
         file_part = resolve_file_input(
             file,
             field_name="file",
@@ -315,9 +328,18 @@ class CatalogResource(BaseResource):
             filename=filename,
             content_type=content_type,
         )
+        form_fields: dict[str, str | None] = {}
+        if directory is not None:
+            form_fields["directory"] = directory
+        if naming_mode is not None:
+            form_fields["naming_mode"] = naming_mode
+        if overwrite is not None:
+            form_fields["overwrite"] = "1" if overwrite else "0"
+
         response = self._client.request_json(
             "POST",
             f"/{res}/{record_id}/image",
+            form_fields=form_fields or None,
             files=[file_part],
             idempotency_key=idempotency_key,
         )

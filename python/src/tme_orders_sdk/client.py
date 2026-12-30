@@ -20,6 +20,7 @@ from tme_orders_sdk.exceptions import (
 from tme_orders_sdk.models import ApiMeta, ApiResponse
 from tme_orders_sdk.resources.api_keys import ApiKeysResource
 from tme_orders_sdk.resources.catalog import CatalogResource
+from tme_orders_sdk.resources.media import MediaResource
 from tme_orders_sdk.resources.orders import OrdersResource
 from tme_orders_sdk.resources.sync import SyncResource
 from tme_orders_sdk.transport import (
@@ -40,6 +41,7 @@ class TmeClient:
 
     Resource groups:
         - ``client.catalog``: Catalog, ERP master data, inventory, and activity logs.
+        - ``client.media``: Bulk media uploads, storage metrics, cleanup, and brand grouping.
         - ``client.orders``: Orders, hierarchy/workflow actions, and order line items.
         - ``client.sync``: Templates, file/hot imports, sync runs, and queue controls.
         - ``client.api_keys``: Scoped API key management and revocation.
@@ -85,6 +87,7 @@ class TmeClient:
         self._rng = rng if rng is not None else random.Random()
 
         self.catalog = CatalogResource(self)
+        self.media = MediaResource(self)
         self.orders = OrdersResource(self)
         self.sync = SyncResource(self)
         self.api_keys = ApiKeysResource(self)

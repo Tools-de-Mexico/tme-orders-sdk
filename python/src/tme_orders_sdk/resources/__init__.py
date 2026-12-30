@@ -9,6 +9,7 @@ from tme_orders_sdk.resources.catalog import (
     CatalogEntityClient,
     CatalogResource,
 )
+from tme_orders_sdk.resources.media import MediaResource
 from tme_orders_sdk.resources.orders import OrdersResource
 from tme_orders_sdk.resources.sync import SyncResource
 
@@ -19,6 +20,7 @@ __all__ = [
     "CatalogResource",
     "ERP_RESOURCES",
     "MEDIA_ENABLED_RESOURCES",
+    "MediaResource",
     "OrdersResource",
     "PUBLIC_READ_RESOURCES",
     "SyncResource",
